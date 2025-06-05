@@ -548,44 +548,7 @@ class MobileScannerController extends ValueNotifier<MobileScannerState> {
   ///
   /// Throws [MobileScannerException] if there's an error requesting permission.
   static Future<bool> requestPermission() async {
-    if (MobileScannerPlatform.instance
-        case final MethodChannelMobileScanner methodChannel) {
-      try {
-        final MobileScannerAuthorizationState authorizationState =
-            MobileScannerAuthorizationState.fromRawValue(
-              await methodChannel.methodChannel.invokeMethod<int>('state') ?? 0,
-            );
-
-        switch (authorizationState) {
-          // Authorization was already granted, no need to request it again.
-          case MobileScannerAuthorizationState.authorized:
-            return true;
-          // Android does not have an undetermined authorization state.
-          // So if the permission was denied, request it again.
-          case MobileScannerAuthorizationState.denied:
-          case MobileScannerAuthorizationState.undetermined:
-            final bool permissionGranted =
-                await methodChannel.methodChannel.invokeMethod<bool>(
-                  'request',
-                ) ??
-                false;
-            return permissionGranted;
-        }
-      } on PlatformException catch (error) {
-        throw MobileScannerException(
-          errorCode: MobileScannerErrorCode.genericError,
-          errorDetails: MobileScannerErrorDetails(
-            code: error.code,
-            details: error.details as Object?,
-            message: error.message,
-          ),
-        );
-      }
-    }
-
-    throw UnsupportedError(
-      'Permission request is not supported on this platform.',
-    );
+    return MobileScannerPlatform.instance.requestPermission();
   }
 
   /// Start the camera with a specific device ID.

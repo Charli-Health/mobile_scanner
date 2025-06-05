@@ -1,9 +1,11 @@
 import 'package:flutter/widgets.dart';
 import 'package:mobile_scanner/src/enums/barcode_format.dart';
+import 'package:mobile_scanner/src/enums/mobile_scanner_authorization_state.dart';
 import 'package:mobile_scanner/src/enums/torch_state.dart';
 import 'package:mobile_scanner/src/method_channel/mobile_scanner_method_channel.dart';
 import 'package:mobile_scanner/src/mobile_scanner_view_attributes.dart';
 import 'package:mobile_scanner/src/objects/barcode_capture.dart';
+import 'package:mobile_scanner/src/objects/camera_device.dart';
 import 'package:mobile_scanner/src/objects/start_options.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
@@ -42,6 +44,31 @@ abstract class MobileScannerPlatform extends PlatformInterface {
   /// Get the stream of zoom scale changes.
   Stream<double> get zoomScaleStateStream {
     throw UnimplementedError('zoomScaleStateStream has not been implemented.');
+  }
+
+  /// Get the list of available cameras.
+  ///
+  /// Returns a list of [CameraDevice] objects representing the available cameras.
+  /// On platforms that don't support camera enumeration, this may throw an [UnsupportedError].
+  Future<List<CameraDevice>> getAvailableCameras() {
+    throw UnimplementedError('getAvailableCameras() has not been implemented.');
+  }
+
+  /// Check the current camera permission status.
+  ///
+  /// Returns [MobileScannerAuthorizationState.authorized] if permission is granted,
+  /// [MobileScannerAuthorizationState.denied] if permission is denied,
+  /// or [MobileScannerAuthorizationState.undetermined] if permission has not been requested yet.
+  Future<MobileScannerAuthorizationState> checkPermission() {
+    throw UnimplementedError('checkPermission() has not been implemented.');
+  }
+
+  /// Request camera permission.
+  ///
+  /// Returns `true` if permission is granted, `false` otherwise.
+  /// This method will show the permission dialog to the user if permission has not been requested before.
+  Future<bool> requestPermission() {
+    throw UnimplementedError('requestPermission() has not been implemented.');
   }
 
   /// Analyze a local image file for barcodes.

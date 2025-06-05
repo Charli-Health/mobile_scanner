@@ -6,12 +6,14 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_web_plugins/flutter_web_plugins.dart';
 import 'package:mobile_scanner/src/enums/barcode_format.dart';
 import 'package:mobile_scanner/src/enums/camera_facing.dart';
+import 'package:mobile_scanner/src/enums/mobile_scanner_authorization_state.dart';
 import 'package:mobile_scanner/src/enums/mobile_scanner_error_code.dart';
 import 'package:mobile_scanner/src/enums/torch_state.dart';
 import 'package:mobile_scanner/src/mobile_scanner_exception.dart';
 import 'package:mobile_scanner/src/mobile_scanner_platform_interface.dart';
 import 'package:mobile_scanner/src/mobile_scanner_view_attributes.dart';
 import 'package:mobile_scanner/src/objects/barcode_capture.dart';
+import 'package:mobile_scanner/src/objects/camera_device.dart';
 import 'package:mobile_scanner/src/objects/start_options.dart';
 import 'package:mobile_scanner/src/web/barcode_reader.dart';
 import 'package:mobile_scanner/src/web/media_track_constraints_delegate.dart';
@@ -156,6 +158,157 @@ class MobileScannerWeb extends MobileScannerPlatform {
     }
   }
 
+  @override
+  Future<List<CameraDevice>> getAvailableCameras() async {
+    if (window.navigator.mediaDevices.isUndefinedOrNull) {
+      throw UnsupportedError(
+        'This browser does not support enumerating camera devices.',
+      );
+    }
+
+    try {
+      final JSArray<MediaDeviceInfo> devices =
+          await window.navigator.mediaDevices.enumerateDevices().toDart;
+
+      final List<CameraDevice> cameras = <CameraDevice>[];
+
+      for (final MediaDeviceInfo device in devices.toDart) {
+        if (device.kind == 'videoinput') {
+          final CameraFacing facing = _getFacingFromLabel(device.label);
+
+          cameras.add(
+            CameraDevice(
+              deviceId: device.deviceId,
+              label:
+                  device.label.isNotEmpty
+                      ? device.label
+                      : 'Camera ${device.deviceId}',
+              facing: facing,
+            ),
+          );
+        }
+      }
+
+      return cameras;
+    } catch (error) {
+      throw MobileScannerException(
+        errorCode: MobileScannerErrorCode.genericError,
+        errorDetails: MobileScannerErrorDetails(
+          message: 'Failed to enumerate cameras: $error',
+        ),
+      );
+    }
+  }
+
+  @override
+  Future<MobileScannerAuthorizationState> checkPermission() async {
+    if (window.navigator.mediaDevices.isUndefinedOrNull) {
+      return MobileScannerAuthorizationState.denied;
+    }
+
+    try {
+      // Try to get user media to check permission
+      // This will return the current permission state without showing a dialog if already granted
+      final MediaStreamConstraints constraints = MediaStreamConstraints(
+        video: MediaTrackConstraintSet(width: 1.toJS, height: 1.toJS),
+      );
+
+      try {
+        final MediaStream stream =
+            await window.navigator.mediaDevices
+                .getUserMedia(constraints)
+                .toDart;
+
+        // If we got a stream, permission is granted
+        // Stop the stream immediately as we were just checking permission
+        final JSArray<MediaStreamTrack> tracks = stream.getTracks();
+        for (final MediaStreamTrack track in tracks.toDart) {
+          track.stop();
+        }
+
+        return MobileScannerAuthorizationState.authorized;
+      } on DOMException catch (error) {
+        final String errorMessage = error.toString();
+
+        if (errorMessage.contains('NotAllowedError')) {
+          return MobileScannerAuthorizationState.denied;
+        } else {
+          // Could be permission not yet requested or device not found
+          return MobileScannerAuthorizationState.undetermined;
+        }
+      }
+    } catch (error) {
+      return MobileScannerAuthorizationState.undetermined;
+    }
+  }
+
+  @override
+  Future<bool> requestPermission() async {
+    if (window.navigator.mediaDevices.isUndefinedOrNull) {
+      return false;
+    }
+
+    try {
+      // Request camera permission by attempting to get user media
+      final MediaStreamConstraints constraints = MediaStreamConstraints(
+        video: MediaTrackConstraintSet(width: 1.toJS, height: 1.toJS),
+      );
+
+      final MediaStream stream =
+          await window.navigator.mediaDevices.getUserMedia(constraints).toDart;
+
+      // Permission granted! Stop the stream as we were just requesting permission
+      final JSArray<MediaStreamTrack> tracks = stream.getTracks();
+      for (final MediaStreamTrack track in tracks.toDart) {
+        track.stop();
+      }
+
+      return true;
+    } on DOMException catch (error) {
+      final String errorMessage = error.toString();
+
+      // Permission was explicitly denied
+      if (errorMessage.contains('NotAllowedError')) {
+        return false;
+      }
+
+      // Other errors (device not found, not supported, etc.)
+      return false;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  /// Determines the camera facing direction from the device label.
+  CameraFacing _getFacingFromLabel(String label) {
+    final String lowerLabel = label.toLowerCase();
+
+    // Common patterns for front-facing cameras
+    if (lowerLabel.contains('front') ||
+        lowerLabel.contains('user') ||
+        lowerLabel.contains('facetime') ||
+        lowerLabel.contains('selfie')) {
+      return CameraFacing.front;
+    }
+
+    // Common patterns for back-facing cameras
+    if (lowerLabel.contains('back') ||
+        lowerLabel.contains('rear') ||
+        lowerLabel.contains('environment')) {
+      return CameraFacing.back;
+    }
+
+    // External cameras (USB, etc.)
+    if (lowerLabel.contains('usb') ||
+        lowerLabel.contains('external') ||
+        lowerLabel.contains('webcam')) {
+      return CameraFacing.external;
+    }
+
+    // Default to unknown
+    return CameraFacing.unknown;
+  }
+
   /// Prepare a [MediaStream] for the video output.
   ///
   /// This method requests permission to use the camera.
@@ -163,7 +316,10 @@ class MobileScannerWeb extends MobileScannerPlatform {
   /// Throws a [MobileScannerException] if the permission was denied,
   /// or if using a video stream, with the given set of constraints, is
   /// unsupported.
-  Future<MediaStream> _prepareVideoStream(CameraFacing cameraDirection) async {
+  Future<MediaStream> _prepareVideoStream(
+    CameraFacing cameraDirection, [
+    String? deviceId,
+  ]) async {
     if (window.navigator.mediaDevices.isUndefinedOrNull) {
       throw const MobileScannerException(
         errorCode: MobileScannerErrorCode.unsupported,
@@ -179,7 +335,12 @@ class MobileScannerWeb extends MobileScannerPlatform {
 
     final MediaStreamConstraints constraints;
 
-    if (capabilities.isUndefinedOrNull || !capabilities.facingMode) {
+    // If a specific device ID is provided, use it
+    if (deviceId != null && deviceId.isNotEmpty) {
+      constraints = MediaStreamConstraints(
+        video: MediaTrackConstraintSet(deviceId: deviceId.toJS),
+      );
+    } else if (capabilities.isUndefinedOrNull || !capabilities.facingMode) {
       constraints = MediaStreamConstraints(video: true.toJS);
     } else {
       final String facingMode = _settingsDelegate.getFacingMode(
@@ -298,6 +459,7 @@ class MobileScannerWeb extends MobileScannerPlatform {
     // Request camera permissions and prepare the video stream.
     final MediaStream videoStream = await _prepareVideoStream(
       startOptions.cameraDirection,
+      startOptions.deviceId,
     );
 
     try {

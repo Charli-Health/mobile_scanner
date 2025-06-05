@@ -161,6 +161,142 @@ void main() {
     });
   });
 
+  group('MobileScannerController', () {
+    late MobileScannerController controller;
+    late List<MethodCall> methodCalls;
+
+    setUp(() {
+      controller = MobileScannerController();
+      methodCalls = <MethodCall>[];
+    });
+
+    tearDown(() {
+      controller.dispose();
+    });
+
+    group('getAvailableCameras', () {
+      testWidgets('should return list of cameras when available', (
+        tester,
+      ) async {
+        // Mock the method channel
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+              const MethodChannel(
+                'dev.steenbakker.mobile_scanner/scanner/method',
+              ),
+              (MethodCall methodCall) async {
+                methodCalls.add(methodCall);
+
+                if (methodCall.method == 'state') {
+                  return 1; // Authorized
+                } else if (methodCall.method == 'getAvailableCameras') {
+                  return [
+                    {'deviceId': '0', 'label': 'Back Camera', 'facing': 1},
+                    {'deviceId': '1', 'label': 'Front Camera', 'facing': 0},
+                  ];
+                }
+                return null;
+              },
+            );
+
+        final cameras = await controller.getAvailableCameras();
+
+        expect(cameras, hasLength(2));
+        expect(cameras[0].deviceId, '0');
+        expect(cameras[0].label, 'Back Camera');
+        expect(cameras[0].facing, CameraFacing.back);
+        expect(cameras[1].deviceId, '1');
+        expect(cameras[1].label, 'Front Camera');
+        expect(cameras[1].facing, CameraFacing.front);
+
+        // Verify that permission was requested first
+        expect(methodCalls, hasLength(2));
+        expect(methodCalls[0].method, 'state');
+        expect(methodCalls[1].method, 'getAvailableCameras');
+      });
+
+      testWidgets('should return empty list when no cameras available', (
+        tester,
+      ) async {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+              const MethodChannel(
+                'dev.steenbakker.mobile_scanner/scanner/method',
+              ),
+              (MethodCall methodCall) async {
+                methodCalls.add(methodCall);
+
+                if (methodCall.method == 'state') {
+                  return 1; // Authorized
+                } else if (methodCall.method == 'getAvailableCameras') {
+                  return [];
+                }
+                return null;
+              },
+            );
+
+        final cameras = await controller.getAvailableCameras();
+
+        expect(cameras, isEmpty);
+      });
+
+      testWidgets('should handle unknown camera facing', (tester) async {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+              const MethodChannel(
+                'dev.steenbakker.mobile_scanner/scanner/method',
+              ),
+              (MethodCall methodCall) async {
+                methodCalls.add(methodCall);
+
+                if (methodCall.method == 'state') {
+                  return 1; // Authorized
+                } else if (methodCall.method == 'getAvailableCameras') {
+                  return [
+                    {
+                      'deviceId': '0',
+                      'label': 'Unknown Camera',
+                      'facing': -1, // Unknown facing
+                    },
+                  ];
+                }
+                return null;
+              },
+            );
+
+        final cameras = await controller.getAvailableCameras();
+
+        expect(cameras, hasLength(1));
+        expect(cameras[0].facing, CameraFacing.unknown);
+      });
+
+      testWidgets('should throw exception on platform error', (tester) async {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+              const MethodChannel(
+                'dev.steenbakker.mobile_scanner/scanner/method',
+              ),
+              (MethodCall methodCall) async {
+                if (methodCall.method == 'state') {
+                  return 1; // Authorized
+                } else if (methodCall.method == 'getAvailableCameras') {
+                  throw PlatformException(
+                    code: 'CAMERA_ERROR',
+                    message: 'Failed to enumerate cameras',
+                  );
+                }
+                return null;
+              },
+            );
+
+        expect(
+          () => controller.getAvailableCameras(),
+          throwsA(isA<MobileScannerException>()),
+        );
+      });
+    });
+  });
+
   // TODO(juliansteenbakker): Improve tests in new PR
   // group('MobileScannerController Tests', () {
   //   test('start() should call platform start method', () async {

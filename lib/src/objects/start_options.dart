@@ -1,8 +1,8 @@
-import 'dart:ui';
+import 'dart:ui' show Size;
 
-import 'package:mobile_scanner/src/enums/barcode_format.dart';
-import 'package:mobile_scanner/src/enums/camera_facing.dart';
-import 'package:mobile_scanner/src/enums/detection_speed.dart';
+import '../enums/barcode_format.dart';
+import '../enums/camera_facing.dart';
+import '../enums/detection_speed.dart';
 
 /// This class defines the different start options for the mobile scanner.
 class StartOptions {
@@ -17,6 +17,7 @@ class StartOptions {
     required this.torchEnabled,
     required this.invertImage,
     required this.autoZoom,
+    this.deviceId,
   });
 
   /// The direction for the camera.
@@ -51,6 +52,12 @@ class StartOptions {
   /// option.
   final bool autoZoom;
 
+  /// The specific device ID to use for the camera.
+  ///
+  /// If null, the system will select an appropriate camera based on [cameraDirection].
+  /// This is primarily useful for web platforms where multiple cameras of the same type may be available.
+  final String? deviceId;
+
   /// Converts this object to a map.
   Map<String, Object?> toMap() {
     return <String, Object?>{
@@ -68,6 +75,7 @@ class StartOptions {
       'torch': torchEnabled,
       'invertImage': invertImage,
       'autoZoom': autoZoom,
+      if (deviceId != null) 'deviceId': deviceId!,
     };
   }
 }

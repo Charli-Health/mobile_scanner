@@ -6,9 +6,11 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:mobile_scanner/src/enums/barcode_format.dart';
 import 'package:mobile_scanner/src/enums/camera_facing.dart';
 import 'package:mobile_scanner/src/enums/detection_speed.dart';
+import 'package:mobile_scanner/src/enums/mobile_scanner_authorization_state.dart';
 import 'package:mobile_scanner/src/enums/mobile_scanner_error_code.dart';
 import 'package:mobile_scanner/src/enums/torch_state.dart';
 import 'package:mobile_scanner/src/method_channel/mobile_scanner_method_channel.dart';
@@ -16,6 +18,7 @@ import 'package:mobile_scanner/src/mobile_scanner_exception.dart';
 import 'package:mobile_scanner/src/mobile_scanner_platform_interface.dart';
 import 'package:mobile_scanner/src/mobile_scanner_view_attributes.dart';
 import 'package:mobile_scanner/src/objects/barcode_capture.dart';
+import 'package:mobile_scanner/src/objects/camera_device.dart';
 import 'package:mobile_scanner/src/objects/mobile_scanner_state.dart';
 import 'package:mobile_scanner/src/objects/start_options.dart';
 
@@ -519,6 +522,157 @@ class MobileScannerController extends ValueNotifier<MobileScannerState> {
     }
 
     await MobileScannerPlatform.instance.updateScanWindow(window);
+  }
+
+  /// Get the list of available cameras.
+  ///
+  /// Returns a list of [CameraDevice] objects representing the available cameras.
+  /// On platforms that don't support camera enumeration, this may throw an [UnsupportedError].
+  Future<List<CameraDevice>> getAvailableCameras() async {
+    return MobileScannerPlatform.instance.getAvailableCameras();
+  }
+
+  /// Check the current camera permission state.
+  ///
+  /// Returns [MobileScannerAuthorizationState.authorized] if permission is granted,
+  /// [MobileScannerAuthorizationState.denied] if permission is denied,
+  /// or [MobileScannerAuthorizationState.undetermined] if permission has not been requested yet.
+  static Future<MobileScannerAuthorizationState> checkPermission() async {
+    return MobileScannerPlatform.instance.checkPermission();
+  }
+
+  /// Request camera permission.
+  ///
+  /// Returns `true` if permission is granted, `false` if permission is denied.
+  /// On platforms where permission is already granted, this returns `true` immediately.
+  ///
+  /// Throws [MobileScannerException] if there's an error requesting permission.
+  static Future<bool> requestPermission() async {
+    if (MobileScannerPlatform.instance
+        case final MethodChannelMobileScanner methodChannel) {
+      try {
+        final MobileScannerAuthorizationState authorizationState =
+            MobileScannerAuthorizationState.fromRawValue(
+              await methodChannel.methodChannel.invokeMethod<int>('state') ?? 0,
+            );
+
+        switch (authorizationState) {
+          // Authorization was already granted, no need to request it again.
+          case MobileScannerAuthorizationState.authorized:
+            return true;
+          // Android does not have an undetermined authorization state.
+          // So if the permission was denied, request it again.
+          case MobileScannerAuthorizationState.denied:
+          case MobileScannerAuthorizationState.undetermined:
+            final bool permissionGranted =
+                await methodChannel.methodChannel.invokeMethod<bool>(
+                  'request',
+                ) ??
+                false;
+            return permissionGranted;
+        }
+      } on PlatformException catch (error) {
+        throw MobileScannerException(
+          errorCode: MobileScannerErrorCode.genericError,
+          errorDetails: MobileScannerErrorDetails(
+            code: error.code,
+            details: error.details as Object?,
+            message: error.message,
+          ),
+        );
+      }
+    }
+
+    throw UnsupportedError(
+      'Permission request is not supported on this platform.',
+    );
+  }
+
+  /// Start the camera with a specific device ID.
+  ///
+  /// The [deviceId] should be obtained from [getAvailableCameras].
+  /// If [deviceId] is null, the system will select an appropriate camera based on [cameraDirection].
+  Future<void> startWithDevice({
+    String? deviceId,
+    CameraFacing? cameraDirection,
+  }) async {
+    if (cameraDirection == CameraFacing.unknown) {
+      throw const MobileScannerException(
+        errorCode: MobileScannerErrorCode.genericError,
+        errorDetails: MobileScannerErrorDetails(
+          message: 'CameraFacing.unknown is not a valid camera direction.',
+        ),
+      );
+    }
+
+    // Do nothing if the camera is already running.
+    if (value.isRunning) {
+      return;
+    }
+
+    if (value.isStarting) {
+      throw MobileScannerException(
+        errorCode: MobileScannerErrorCode.controllerInitializing,
+        errorDetails: MobileScannerErrorDetails(
+          message: MobileScannerErrorCode.controllerInitializing.message,
+        ),
+      );
+    }
+
+    if (!_isDisposed) {
+      value = value.copyWith(isStarting: true);
+    }
+
+    final StartOptions options = StartOptions(
+      cameraDirection: cameraDirection ?? facing,
+      cameraResolution: cameraResolution,
+      detectionSpeed: detectionSpeed,
+      detectionTimeoutMs: detectionTimeoutMs,
+      formats: formats,
+      returnImage: returnImage,
+      torchEnabled: torchEnabled,
+      invertImage: invertImage,
+      autoZoom: autoZoom,
+      deviceId: deviceId,
+    );
+
+    try {
+      _setupListeners();
+
+      final MobileScannerViewAttributes viewAttributes =
+          await MobileScannerPlatform.instance.start(options);
+
+      if (!_isDisposed) {
+        value = value.copyWith(
+          availableCameras: viewAttributes.numberOfCameras,
+          cameraDirection: viewAttributes.cameraDirection,
+          isInitialized: true,
+          isStarting: false,
+          isRunning: true,
+          size: viewAttributes.size,
+          deviceOrientation: viewAttributes.initialDeviceOrientation,
+          // Provide the current torch state.
+          // Updates are provided by the `torchStateStream`.
+          torchState: viewAttributes.currentTorchMode,
+        );
+      }
+    } on MobileScannerException catch (error) {
+      // The initialization finished with an error.
+      // To avoid stale values, reset the camera direction,
+      // output size, torch state and zoom scale to the defaults.
+      if (!_isDisposed) {
+        value = value.copyWith(
+          cameraDirection: CameraFacing.unknown,
+          isInitialized: true,
+          isStarting: false,
+          isRunning: false,
+          error: error,
+          size: Size.zero,
+          torchState: TorchState.unavailable,
+          zoomScale: 1,
+        );
+      }
+    }
   }
 
   /// Dispose the controller.

@@ -15,6 +15,7 @@ import 'package:mobile_scanner/src/mobile_scanner_platform_interface.dart';
 import 'package:mobile_scanner/src/mobile_scanner_view_attributes.dart';
 import 'package:mobile_scanner/src/objects/barcode.dart';
 import 'package:mobile_scanner/src/objects/barcode_capture.dart';
+import 'package:mobile_scanner/src/objects/camera_device.dart';
 import 'package:mobile_scanner/src/objects/start_options.dart';
 import 'package:mobile_scanner/src/utils/parse_device_orientation_extension.dart';
 
@@ -426,5 +427,88 @@ class MethodChannelMobileScanner extends MobileScannerPlatform {
   Future<void> dispose() async {
     await updateScanWindow(null);
     await stop();
+  }
+
+  @override
+  Future<List<CameraDevice>> getAvailableCameras() async {
+    // Import the CameraDevice class
+    try {
+      // Request camera permission first to ensure we have access to detailed camera info
+      await _requestCameraPermission();
+
+      final List<Map<Object?, Object?>>? cameras = await methodChannel
+          .invokeListMethod<Map<Object?, Object?>>('getAvailableCameras');
+
+      if (cameras == null) {
+        return [];
+      }
+
+      return cameras.map((camera) {
+        final String deviceId = camera['deviceId'] as String? ?? '';
+        final String label = camera['label'] as String? ?? 'Unknown Camera';
+        final int facingValue = camera['facing'] as int? ?? -1;
+        final CameraFacing facing = CameraFacing.fromRawValue(facingValue);
+
+        return CameraDevice(deviceId: deviceId, label: label, facing: facing);
+      }).toList();
+    } on PlatformException catch (error) {
+      throw MobileScannerException(
+        errorCode: MobileScannerErrorCode.fromPlatformException(error),
+        errorDetails: MobileScannerErrorDetails(
+          code: error.code,
+          details: error.details as Object?,
+          message: error.message,
+        ),
+      );
+    }
+  }
+
+  @override
+  Future<MobileScannerAuthorizationState> checkPermission() async {
+    try {
+      final int state = await methodChannel.invokeMethod<int>('state') ?? 0;
+      return MobileScannerAuthorizationState.fromRawValue(state);
+    } on PlatformException catch (error) {
+      // Handle unsupported operation for web
+      if (error.code == kUnsupportdOperationErrorEventName) {
+        throw UnsupportedError(
+          error.message ??
+              'Permission checking is not supported on this platform.',
+        );
+      }
+      throw MobileScannerException(
+        errorCode: MobileScannerErrorCode.fromPlatformException(error),
+        errorDetails: MobileScannerErrorDetails(
+          code: error.code,
+          details: error.details as Object?,
+          message: error.message,
+        ),
+      );
+    }
+  }
+
+  @override
+  Future<bool> requestPermission() async {
+    try {
+      final bool granted =
+          await methodChannel.invokeMethod<bool>('request') ?? false;
+      return granted;
+    } on PlatformException catch (error) {
+      // Handle unsupported operation for web
+      if (error.code == kUnsupportdOperationErrorEventName) {
+        throw UnsupportedError(
+          error.message ??
+              'Permission requesting is not supported on this platform.',
+        );
+      }
+      throw MobileScannerException(
+        errorCode: MobileScannerErrorCode.fromPlatformException(error),
+        errorDetails: MobileScannerErrorDetails(
+          code: error.code,
+          details: error.details as Object?,
+          message: error.message,
+        ),
+      );
+    }
   }
 }

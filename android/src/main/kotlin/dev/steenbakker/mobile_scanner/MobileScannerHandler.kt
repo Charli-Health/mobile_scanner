@@ -151,6 +151,7 @@ class MobileScannerHandler(
             "setScale" -> setScale(call, result)
             "resetScale" -> resetScale(result)
             "updateScanWindow" -> updateScanWindow(call, result)
+            "getAvailableCameras" -> getAvailableCameras(result)
             else -> result.notImplemented()
         }
     }
@@ -373,5 +374,47 @@ class MobileScannerHandler(
             e.printStackTrace()
         }
         return maxZoom
+    }
+
+    private fun getAvailableCameras(result: MethodChannel.Result) {
+        try {
+            val cameraManager = activity.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            val cameras = mutableListOf<Map<String, Any>>()
+
+            for (cameraId in cameraManager.cameraIdList) {
+                val characteristics = cameraManager.getCameraCharacteristics(cameraId)
+                
+                // Get camera facing direction
+                val facing = characteristics.get(CameraCharacteristics.LENS_FACING)
+                val facingValue = when (facing) {
+                    CameraCharacteristics.LENS_FACING_FRONT -> 0 // Front camera
+                    CameraCharacteristics.LENS_FACING_BACK -> 1  // Back camera
+                    CameraCharacteristics.LENS_FACING_EXTERNAL -> 2 // External camera
+                    else -> -1 // Unknown
+                }
+
+                // Generate a human-readable label
+                val label = when (facing) {
+                    CameraCharacteristics.LENS_FACING_FRONT -> "Front Camera"
+                    CameraCharacteristics.LENS_FACING_BACK -> "Back Camera"
+                    CameraCharacteristics.LENS_FACING_EXTERNAL -> "External Camera"
+                    else -> "Camera $cameraId"
+                }
+
+                cameras.add(mapOf(
+                    "deviceId" to cameraId,
+                    "label" to label,
+                    "facing" to facingValue
+                ))
+            }
+
+            result.success(cameras)
+        } catch (e: Exception) {
+            result.error(
+                MobileScannerErrorCodes.GENERIC_ERROR,
+                "Failed to enumerate cameras: ${e.message}",
+                null
+            )
+        }
     }
 }

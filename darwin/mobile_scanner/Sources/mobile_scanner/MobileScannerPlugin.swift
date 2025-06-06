@@ -942,15 +942,20 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
     func getAvailableCameras(_ result: @escaping FlutterResult) {
         var cameras: [[String: Any]] = []
 
-        let discoverySession = AVCaptureDevice.DiscoverySession(
-            deviceTypes: [
-                .builtInWideAngleCamera,
+        var deviceTypes: [AVCaptureDevice.DeviceType] = [.builtInWideAngleCamera]
+
+        #if os(iOS)
+            deviceTypes.append(contentsOf: [
                 .builtInTelephotoCamera,
                 .builtInUltraWideCamera,
                 .builtInDualCamera,
                 .builtInDualWideCamera,
                 .builtInTripleCamera,
-            ],
+            ])
+        #endif
+
+        let discoverySession = AVCaptureDevice.DiscoverySession(
+            deviceTypes: deviceTypes,
             mediaType: .video,
             position: .unspecified
         )
